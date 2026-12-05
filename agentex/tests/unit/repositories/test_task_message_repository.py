@@ -273,3 +273,40 @@ async def test_batch_create_preserves_per_item_timestamps(
     # Cleanup
     for c in created:
         await repo.delete(id=c.id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_default_message_list_sort_is_served_by_an_index(
+    unit_mongodb_database,
+):
+    """The default list sort (created_at desc, _id asc) must not need an in-memory sort."""
+    from src.config.mongodb_indexes import ensure_mongodb_indexes
+    from src.domain.repositories.task_message_repository import TaskMessageRepository
+
+    await ensure_mongodb_indexes(unit_mongodb_database)
+    collection = unit_mongodb_database[TaskMessageRepository.COLLECTION_NAME]
+    task_id = orm_id()
+    base_time = datetime.now(UTC)
+    await collection.insert_many(
+        [
+            {"task_id": task_id, "created_at": base_time + timedelta(seconds=i // 2)}
+            for i in range(200)
+        ]
+    )
+
+    plan = await (
+        collection.find({"task_id": task_id})
+        .sort([("created_at", -1), ("_id", 1)])
+        .limit(10)
+        .explain()
+    )
+
+    stages = []
+    node = plan["queryPlanner"]["winningPlan"]
+    while node:
+        stages.append((node["stage"], node.get("indexName")))
+        node = node.get("inputStage")
+    assert ("IXSCAN", "task_id_created_at_desc_id_idx") in stages
+    assert all(stage != "SORT" for stage, _ in stages)
+    assert plan["executionStats"]["totalDocsExamined"] == 10

@@ -24,6 +24,15 @@ class TaskMessageRepository(MongoDBCRUDRepository[TaskMessageEntity]):
             "description": "Compound index for querying messages by task_id and sorting by created_at",
         },
         {
+            "keys": [
+                ("task_id", pymongo.ASCENDING),
+                ("created_at", pymongo.DESCENDING),
+                ("_id", pymongo.ASCENDING),
+            ],
+            "name": "task_id_created_at_desc_id_idx",
+            "description": "Matches the default message list sort (created_at desc, _id asc tiebreak) so a page reads only its own documents",
+        },
+        {
             "keys": [("task_id", pymongo.ASCENDING)],
             "name": "task_id_idx",
             "description": "Single index for task_id queries and delete operations",
