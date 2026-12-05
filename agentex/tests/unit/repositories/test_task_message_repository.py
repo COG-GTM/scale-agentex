@@ -306,7 +306,14 @@ async def test_default_message_list_sort_is_served_by_an_index(
             {"created_at": cursor_doc["created_at"], "_id": {"$gt": cursor_doc["_id"]}},
         ],
     }
-    for query in (first_page, before_cursor_page):
+    after_cursor_page = {
+        "task_id": task_id,
+        "$or": [
+            {"created_at": {"$gt": cursor_doc["created_at"]}},
+            {"created_at": cursor_doc["created_at"], "_id": {"$lt": cursor_doc["_id"]}},
+        ],
+    }
+    for query in (first_page, before_cursor_page, after_cursor_page):
         plan = await (
             collection.find(query)
             .sort([("created_at", -1), ("_id", 1)])
