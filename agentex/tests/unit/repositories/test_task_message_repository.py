@@ -295,18 +295,33 @@ async def test_default_message_list_sort_is_served_by_an_index(
         ]
     )
 
-    plan = await (
-        collection.find({"task_id": task_id})
-        .sort([("created_at", -1), ("_id", 1)])
-        .limit(10)
-        .explain()
+    cursor_doc = await collection.find_one(
+        {"task_id": task_id}, sort=[("created_at", -1), ("_id", 1)], skip=100
     )
+    first_page = {"task_id": task_id}
+    before_cursor_page = {
+        "task_id": task_id,
+        "$or": [
+            {"created_at": {"$lt": cursor_doc["created_at"]}},
+            {"created_at": cursor_doc["created_at"], "_id": {"$gt": cursor_doc["_id"]}},
+        ],
+    }
+    for query in (first_page, before_cursor_page):
+        plan = await (
+            collection.find(query)
+            .sort([("created_at", -1), ("_id", 1)])
+            .limit(10)
+            .explain()
+        )
 
-    stages = []
-    node = plan["queryPlanner"]["winningPlan"]
-    while node:
-        stages.append((node["stage"], node.get("indexName")))
-        node = node.get("inputStage")
-    assert ("IXSCAN", "task_id_created_at_desc_id_idx") in stages
-    assert all(stage != "SORT" for stage, _ in stages)
-    assert plan["executionStats"]["totalDocsExamined"] == 10
+        stages = []
+        pending = [plan["queryPlanner"]["winningPlan"]]
+        while pending:
+            node = pending.pop()
+            stages.append((node["stage"], node.get("indexName")))
+            pending.extend(node.get("inputStages", []))
+            if "inputStage" in node:
+                pending.append(node["inputStage"])
+        assert ("IXSCAN", "task_id_created_at_desc_id_idx") in stages
+        assert all(stage != "SORT" for stage, _ in stages)
+        assert plan["executionStats"]["totalDocsExamined"] == 10
